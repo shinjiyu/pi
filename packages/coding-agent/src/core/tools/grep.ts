@@ -5,7 +5,7 @@ import path from "path";
 import { type Static, Type } from "typebox";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
-import { findExisting, isAbsence, localEntry, lookupFailure, readCandidates } from "./path-utils.ts";
+import { findExisting, isAbsence, localEntry, lookupFailure, pathExists, readCandidates } from "./path-utils.ts";
 import { grepRenderers } from "./renderers/grep.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wrapper.ts";
 import {
@@ -199,6 +199,20 @@ export function createGrepToolDefinition(
 						// --no-config: the tool contract (literal, glob, limit, ...) must not depend on
 						// ambient user config like RIPGREP_CONFIG_PATH. Users can customize via bash or extensions.
 						const args: string[] = ["--no-config", "--json", "--line-number", "--color=never", "--hidden"];
+						// rg only applies .gitignore inside a detected git repo, while find honors .gitignore
+						// anywhere (#13271). Outside repos, let rg read .gitignore files too, as find does with fd.
+						let insideGitRepo = false;
+						for (let current = isDirectory ? searchPath : path.dirname(searchPath); ; ) {
+							if (await pathExists(path.join(current, ".git"))) {
+								insideGitRepo = true;
+								break;
+							}
+							const parent = path.dirname(current);
+							if (parent === current) break;
+							current = parent;
+						}
+						if (!insideGitRepo) args.push("--no-require-git");
+						if (stoppedByAbort()) return;
 						if (ignoreCase) args.push("--ignore-case");
 						if (literal) args.push("--fixed-strings");
 						// rg never matches a leading "./" ("./src/*.ts" finds nothing), so drop it; "!" negates.
